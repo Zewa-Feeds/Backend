@@ -17,7 +17,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '@/middleware/asyncHandler';
-import { requirePermission } from '@/middleware/auth';
+import { requireAnyPermission } from '@/middleware/auth';
 import { validate } from '@/middleware/validate';
 import { notConfigured } from '@/lib/errors';
 import { env } from '@/config/env';
@@ -27,10 +27,17 @@ import { prisma } from '@/lib/prisma';
 
 export const uploadsRouter = Router();
 
-// Uploading is an editorial action: products need products.edit, and content
-// authors need articles.create. products.view would be too permissive — an Editor
-// with read-only product access should not be able to fill the asset library.
-uploadsRouter.use(requirePermission('articles.create'));
+// Uploading is an editorial action: product editors reach it through
+// `products.edit` (Ops Manager, Admin) and content authors through
+// `articles.create` (Content Editor, Admin). Either is sufficient. `products.view`
+// would be too permissive — an Editor with read-only product access should not be
+// able to fill the asset library.
+//
+// Was `requirePermission('articles.create')`, which blocked Ops Managers — they
+// can edit a product but could not upload its images or videos (403). The folder
+// and allowed formats are constrained inside the signature, so this guard only
+// gates who may obtain a signature, not where they may upload.
+uploadsRouter.use(requireAnyPermission('products.edit', 'articles.create'));
 
 /** Folders a signature may target. An allowlist, so a client cannot pick its own. */
 const FOLDERS = ['products', 'articles', 'spotlights', 'site'] as const;

@@ -189,6 +189,28 @@ export function requireAllPermissions(...permissions: Permission[]): RequestHand
 }
 
 /**
+ * Require ANY ONE of several permissions.
+ *
+ * For a route shared by more than one role whose permissions differ — e.g. the
+ * upload signer, which an Ops Manager reaches through `products.edit` and a
+ * Content Editor through `articles.create`.
+ */
+export function requireAnyPermission(...permissions: Permission[]): RequestHandler {
+  return (req, _res, next) => {
+    const user = req.user;
+    if (!user) return next(unauthenticated());
+    if (!permissions.some((p) => can(user.role, p))) {
+      log.warn(
+        { userId: user.id, role: user.role, permissions, path: req.originalUrl },
+        'permission denied',
+      );
+      return next(forbidden('You do not have permission to do that.'));
+    }
+    next();
+  };
+}
+
+/**
  * Non-null accessor for handlers behind requireAuth.
  *
  * `req.user` is optional at the type level because the same Request type is used
