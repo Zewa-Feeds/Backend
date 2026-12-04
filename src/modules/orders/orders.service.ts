@@ -908,6 +908,85 @@ export async function refund(
   return serializeOrder(updated.order);
 }
 
+/**
+ * Correct carrier / tracking number / tracking link after dispatch.
+ *
+ * Allowed only while SHIPPED: before that there is nothing to correct (the
+ * ship step collects it), and once DELIVERED or CANCELLED the order is closed.
+ * Validated by the same spec as the ship step, so a link must still be
+ * http(s) and the carrier and number stay required.
+ *
+ * No email: the customer's order page reads these columns live, so the new
+ * link appears there immediately. Staff can resend the dispatch email from
+ * the order page if the customer needs it in their inbox.
+ */
+export async function updateShipping(
+  orderNo: string,
+  fields: { carrier?: string; trackingNumber?: string; trackingUrl?: string | null },
+  ctx: AuditContext,
+): Promise<ReturnType<typeof serializeOrder>> {
+  const order = await prisma.order.findUnique({
+    where: { orderNo },
+    select: { id: true, status: true, carrier: true, trackingNumber: true, trackingUrl: true },
+  });
+  if (!order) throw notFound('Order');
+
+  if (order.status !== OrderStatus.SHIPPED) {
+    throw new AppError(
+      409,
+      ErrorCode.INVALID_TRANSITION,
+      `Tracking can only be edited while the order is Shipped. This order is ${ORDER_STATUS_LABELS[order.status]}.`,
+    );
+  }
+
+  const fieldErrors = validateTransitionFields(OrderStatus.SHIPPED, fields);
+  if (fieldErrors) {
+    throw new AppError(422, ErrorCode.MISSING_TRANSITION_FIELD, 'Some fields are required.', {
+      fields: fieldErrors,
+    });
+  }
+
+  const next = {
+    carrier: String(fields.carrier ?? '').trim(),
+    trackingNumber: String(fields.trackingNumber ?? '').trim(),
+    trackingUrl: String(fields.trackingUrl ?? '').trim() || null,
+  };
+  const changed = (Object.keys(next) as (keyof typeof next)[]).filter(
+    (k) => (order[k] ?? null) !== next[k],
+  );
+
+  const updated = await prisma.$transaction(async (tx) => {
+    if (changed.length > 0) {
+      // Same compare-and-swap as transition(): if the order was delivered or
+      // cancelled between the read and this write, change nothing.
+      const swapped = await tx.order.updateMany({
+        where: { id: order.id, status: OrderStatus.SHIPPED },
+        data: next,
+      });
+      if (swapped.count === 0) {
+        throw new AppError(
+          409,
+          ErrorCode.INVALID_TRANSITION,
+          'This order changed status a moment ago. Reload and try again.',
+        );
+      }
+      const labels = { carrier: 'carrier', trackingNumber: 'tracking number', trackingUrl: 'tracking link' };
+      await writeAudit(
+        ctx,
+        {
+          module: AuditModule.ORDERS,
+          action: `Updated ${changed.map((k) => labels[k]).join(', ')}`,
+          recordId: orderNo,
+        },
+        tx,
+      );
+    }
+    return tx.order.findUniqueOrThrow({ where: { id: order.id }, select: ORDER_SELECT });
+  });
+
+  return serializeOrder(updated);
+}
+
 /** Internal note update — not sent to the customer (§6.3). */
 export async function updateNote(
   orderNo: string,

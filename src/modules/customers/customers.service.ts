@@ -130,6 +130,7 @@ export async function byId(id: string) {
       status: true,
       registeredAt: true,
       emailVerifiedAt: true,
+      preferredCourier: true,
       addresses: {
         select: {
           id: true,
@@ -181,6 +182,7 @@ export async function byId(id: string) {
     statusLabel: customer.status === CustomerStatus.BANNED ? 'Banned' : 'Active',
     registeredAt: customer.registeredAt,
     emailVerified: Boolean(customer.emailVerifiedAt),
+    preferredCourier: customer.preferredCourier,
 
     orderCount: customer.orders.length,
     spentPaise,
@@ -249,6 +251,44 @@ export async function setStatus(
   });
 
   return byId(id);
+}
+
+/**
+ * Record which courier this customer should be shipped with (staff-only).
+ *
+ * `null` (or an empty string) clears it. Returns just the saved value so the
+ * order page can call this without re-reading the whole profile.
+ */
+export async function setPreferredCourier(
+  id: string,
+  courier: string | null,
+  ctx: AuditContext,
+): Promise<{ preferredCourier: string | null }> {
+  const existing = await prisma.customer.findUnique({
+    where: { id },
+    select: { id: true, email: true, preferredCourier: true },
+  });
+  if (!existing) throw notFound('Customer');
+
+  const value = courier?.trim() || null;
+  if (value === existing.preferredCourier) return { preferredCourier: value };
+
+  await prisma.$transaction(async (tx) => {
+    await tx.customer.update({ where: { id }, data: { preferredCourier: value } });
+    await writeAudit(
+      ctx,
+      {
+        module: AuditModule.CUSTOMERS,
+        action: value
+          ? `Set preferred courier for ${existing.email} to ${value}`
+          : `Cleared preferred courier for ${existing.email}`,
+        recordId: id,
+      },
+      tx,
+    );
+  });
+
+  return { preferredCourier: value };
 }
 
 export interface SendCustomerEmailInput {

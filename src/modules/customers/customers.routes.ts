@@ -4,8 +4,9 @@
  *   customers.view  Ops + Admin
  *   customers.ban   Admin only
  *
- * There is no staff-facing edit endpoint: customer details belong to the customer,
- * and rewriting an email would break order attribution.
+ * There is no staff-facing edit endpoint for contact details: they belong to the
+ * customer, and rewriting an email would break order attribution. The one
+ * staff-owned field is the preferred courier (ops data, never shown to them).
  */
 import { Router } from 'express';
 import { AuditModule, CustomerStatus } from '@prisma/client';
@@ -57,6 +58,31 @@ customersRouter.patch(
       auditContext(req),
     );
     res.json({ data: customer });
+  }),
+);
+
+/**
+ * Preferred courier — Ops + Admin, the people who ship.
+ *
+ * Gated on `orders.status` rather than a customer permission because it is set
+ * by whoever is accepting or shipping the order, usually from the order page.
+ */
+customersRouter.patch(
+  '/:id/preferred-courier',
+  requirePermission('orders.status'),
+  validate({
+    params: idParam,
+    body: z.object({
+      preferredCourier: z.string().trim().max(60, 'Keep the courier name under 60 characters.').nullable(),
+    }),
+  }),
+  asyncHandler(async (req, res) => {
+    const result = await customersService.setPreferredCourier(
+      req.params.id as string,
+      req.body.preferredCourier,
+      auditContext(req),
+    );
+    res.json({ data: result });
   }),
 );
 

@@ -191,6 +191,28 @@ ordersRouter.post(
   }),
 );
 
+/** Correct carrier / tracking after dispatch, until delivered. */
+ordersRouter.patch(
+  '/:orderNo/shipping',
+  requirePermission('orders.status'),
+  validate({
+    params: orderNoParam,
+    body: z.object({
+      carrier: z.string().optional(),
+      trackingNumber: z.string().optional(),
+      trackingUrl: z.string().nullable().optional(),
+    }),
+  }),
+  asyncHandler(async (req, res) => {
+    const order = await ordersService.updateShipping(
+      req.params.orderNo as string,
+      req.body,
+      auditContext(req),
+    );
+    res.json({ data: order });
+  }),
+);
+
 /** Internal note — never sent to the customer (§6.3). */
 ordersRouter.patch(
   '/:orderNo/note',

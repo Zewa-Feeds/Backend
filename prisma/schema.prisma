@@ -905,6 +905,12 @@ model Customer {
   /// Unsubscribing is recorded in MarketingOptOut, by email.
   marketingOptInAt DateTime?
 
+  /// Staff-only: which courier to ship this customer with. Some couriers fail
+  /// in some areas and others have a nearby branch, so ops ask on the first
+  /// order and record it here. Free text — the CMS offers a list, plus "Other"
+  /// with whatever was typed. Never shown to the customer.
+  preferredCourier String?
+
   /// Provenance for a customer migrated from another platform, e.g. "Dukaan".
   /// Null for everyone who signed up or checked out on this site. The pair is
   /// unique so a re-run of the import updates rather than duplicates.

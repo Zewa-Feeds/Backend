@@ -105,7 +105,7 @@ export const ORDER_SELECT = {
       },
     },
   },
-  customer: { select: { id: true, firstName: true, lastName: true } },
+  customer: { select: { id: true, firstName: true, lastName: true, preferredCourier: true } },
 } satisfies Prisma.OrderSelect;
 
 export const ORDER_LIST_SELECT = {
@@ -121,7 +121,7 @@ export const ORDER_LIST_SELECT = {
   totalPaise: true,
   invoiceNumber: true,
   shippingAddress: true,
-  customer: { select: { firstName: true, lastName: true } },
+  customer: { select: { firstName: true, lastName: true, preferredCourier: true } },
   items: {
     select: {
       productName: true,
@@ -158,6 +158,8 @@ export function serializeListRow(order: OrderListRow | OrderRow) {
     customerName:
       order.customer ? `${order.customer.firstName} ${order.customer.lastName}`.trim() : (order.shippingAddress as ShippingAddress)?.name ?? 'Guest',
     customerId: order.customerId,
+    /** Staff-recorded on the customer profile. Null for guests and unset. */
+    preferredCourier: order.customer?.preferredCourier ?? null,
     email: order.email,
     phone: order.phone,
     itemCount: order.items.reduce((sum, i) => sum + i.qty, 0),
@@ -233,6 +235,11 @@ export function serializeOrder(order: OrderRow) {
       trackingNumber: order.trackingNumber,
       trackingUrl: order.trackingUrl,
     },
+    /**
+     * Carrier and tracking can be corrected until the order is delivered —
+     * a wrong link or a re-booked AWB is common after dispatch.
+     */
+    canEditShipping: order.status === OrderStatus.SHIPPED,
 
     customerNote: order.customerNote,
     internalNote: order.internalNote,
