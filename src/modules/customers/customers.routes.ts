@@ -21,9 +21,40 @@ import { issueVerification } from './verification.service';
 
 export const customersRouter = Router();
 
+const idParam = z.object({ id: z.string().uuid() });
+
+/**
+ * Preferred courier — Ops + Admin, the people who ship.
+ *
+ * Gated on `orders.status` rather than a customer permission because it is set
+ * by whoever is accepting or shipping the order, usually from the order page.
+ *
+ * Registered ABOVE the router-wide `customers.view` gate on purpose: that
+ * permission is Admin-only, so mounting this below it locked Ops out with a 403
+ * even though the route's own check would have let them through (Dec 2026).
+ */
+customersRouter.patch(
+  '/:id/preferred-courier',
+  requirePermission('orders.status'),
+  validate({
+    params: idParam,
+    body: z.object({
+      preferredCourier: z.string().trim().max(60, 'Keep the courier name under 60 characters.').nullable(),
+    }),
+  }),
+  asyncHandler(async (req, res) => {
+    const result = await customersService.setPreferredCourier(
+      req.params.id as string,
+      req.body.preferredCourier,
+      auditContext(req),
+    );
+    res.json({ data: result });
+  }),
+);
+
+// Everything below is Admin-only (customers.view).
 customersRouter.use(requirePermission('customers.view'));
 
-const idParam = z.object({ id: z.string().uuid() });
 
 customersRouter.get(
   '/',
@@ -58,31 +89,6 @@ customersRouter.patch(
       auditContext(req),
     );
     res.json({ data: customer });
-  }),
-);
-
-/**
- * Preferred courier — Ops + Admin, the people who ship.
- *
- * Gated on `orders.status` rather than a customer permission because it is set
- * by whoever is accepting or shipping the order, usually from the order page.
- */
-customersRouter.patch(
-  '/:id/preferred-courier',
-  requirePermission('orders.status'),
-  validate({
-    params: idParam,
-    body: z.object({
-      preferredCourier: z.string().trim().max(60, 'Keep the courier name under 60 characters.').nullable(),
-    }),
-  }),
-  asyncHandler(async (req, res) => {
-    const result = await customersService.setPreferredCourier(
-      req.params.id as string,
-      req.body.preferredCourier,
-      auditContext(req),
-    );
-    res.json({ data: result });
   }),
 );
 
