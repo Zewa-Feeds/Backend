@@ -122,7 +122,7 @@ export interface RecoverLatePaymentsJob {
 }
 
 export interface WeeklyExportJob {
-  /** Email every table as an Excel workbook (modules/exports/weekly-export.ts). */
+  /** Email the weekly backup workbook: customers, orders, Seeds (modules/exports/weekly-export.ts). */
   kind: 'weekly-data-export';
 }
 
